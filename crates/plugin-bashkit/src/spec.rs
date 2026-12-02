@@ -12,26 +12,14 @@ use serde_json::Value;
 use crate::shell::{OUTPUT_CAP, TIMEOUT_MS};
 
 /// The tool's definition, as the Pack hands it to the Host.
-#[derive(Debug)]
+#[derive(Debug, Deserialize)]
 pub(crate) struct Definition {
     /// The name the model calls the tool by.
     pub(crate) wire_name: String,
     /// The description the model reads.
     pub(crate) description: String,
-    /// The JSON text of the JSON-Schema `object` the tool's arguments
-    /// must match.
-    pub(crate) parameters: String,
-}
-
-/// The tool's file, as the file itself holds it.
-#[derive(Debug, Deserialize)]
-struct File {
-    /// The name the model calls the tool by.
-    wire_name: String,
-    /// The description the model reads.
-    description: String,
     /// The JSON-Schema `object` the tool's arguments must match.
-    parameters: Value,
+    pub(crate) parameters: Value,
 }
 
 /// The source of the tool's file.
@@ -44,12 +32,7 @@ const SOURCE: &str = include_str!("../schemas/shell.json");
 /// Returns why the file does not parse. The file is embedded, so this can
 /// only happen after an edit.
 pub(crate) fn load() -> Result<Definition, serde_json::Error> {
-    let file: File = serde_json::from_str(&fill(SOURCE))?;
-    Ok(Definition {
-        wire_name: file.wire_name,
-        description: file.description,
-        parameters: file.parameters.to_string(),
-    })
+    serde_json::from_str(&fill(SOURCE))
 }
 
 /// `source` with its `{...}` placeholders filled from the constants the
@@ -63,7 +46,7 @@ fn fill(source: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::{Value, json};
+    use serde_json::json;
 
     use super::{SOURCE, load};
 
@@ -82,13 +65,14 @@ mod tests {
     fn every_placeholder_is_filled_from_the_constant_the_code_enforces() {
         assert!(SOURCE.contains("{output_cap}") && SOURCE.contains("{timeout_ms}"));
         let definition = load().expect("the embedded definition parses");
+        let parameters = definition.parameters.to_string();
         assert!(
             definition
                 .description
                 .contains("Output past 20000 characters")
         );
-        assert!(definition.parameters.contains("Defaults to 30000ms"));
-        for text in [&definition.description, &definition.parameters] {
+        assert!(parameters.contains("Defaults to 30000ms"));
+        for text in [&definition.description, &parameters] {
             assert!(
                 !text.contains("{output_cap}") && !text.contains("{timeout_ms}"),
                 "a placeholder is left in {text}"
@@ -99,8 +83,7 @@ mod tests {
     #[test]
     fn the_schema_declares_the_four_parameters_and_requires_the_command() {
         let definition = load().expect("the embedded definition parses");
-        let schema: Value =
-            serde_json::from_str(&definition.parameters).expect("the schema is JSON");
+        let schema = &definition.parameters;
         assert_eq!(schema["type"], "object");
         assert_eq!(schema["required"], json!(["command"]));
         let mut names: Vec<&str> = schema["properties"]
