@@ -45,11 +45,11 @@ impl Pack for BashPack {
                 definition.description.clone(),
                 definition.parameters.clone(),
             )
-            .wire_name(definition.wire_name.clone())
+            .with_wire_name(definition.wire_name.clone())
             // A script may change the run's files. With the flag, the
             // Host runs the calls of the tool that one reply asks for one
             // after another, in the order the reply lists them.
-            .changes_files(),
+            .with_changes_files(true),
         ]
     }
 
