@@ -259,7 +259,7 @@ pub(super) fn run_vfs() -> VfsRef {
 }
 ```
 
-- **Mount point.** `C:\Users\Vinnie` is `/c/Users/Vinnie` in a run, the path Git Bash uses. The in-memory root stays at `/` and stays the store.
+- **Mount point.** `C:\Users` is `/c/Users` in a run, the path Git Bash uses. The in-memory root stays at `/` and stays the store.
 - **Read-only.** `mount_at` already mounts with `Writability::ReadOnly`, so the `std` tools and, later, the shell's writes are refused there by the file system itself.
 - **Both switches may be on.** `VfsRef::overlay` keeps the store declaration and stacks, so the two mounts sit side by side. One new test maps two temporary directories and reads both; the existing tests cover the rest of `mount_at`.
 - **Off anywhere but this machine.** On a system with no `C:\`, `mount_at` logs a warning and leaves the run its plain root, as it does today for a missing guide.
