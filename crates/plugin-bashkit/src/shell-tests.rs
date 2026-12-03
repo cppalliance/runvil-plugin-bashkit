@@ -2,11 +2,11 @@
 //! answers, what a call leaves for the next, the time limit, the output
 //! cap, and the arguments a call may pass.
 
-use runvil_plugin_sdk::ToolErrorKind;
+use runvil_plugin_sdk::{Caller, ToolErrorKind};
 use serde_json::json;
 
 use super::{OUTPUT_CAP, middle_cut, quoted};
-use crate::fixture::{PACK, answer, loaded, run, shell};
+use crate::fixture::{PACK, answer, loaded, run, shell, shell_as};
 
 #[test]
 fn a_command_answers_its_exit_code_and_its_output() {
@@ -84,8 +84,9 @@ fn a_variable_or_a_function_from_one_call_is_gone_in_the_next() {
 fn a_command_past_its_time_limit_is_stopped_and_the_call_fails_with_the_limit() {
     let loaded = loaded();
     let pack = loaded.new_pack(PACK).expect("the Pack instance is made");
-    let stopped = shell(
+    let stopped = shell_as(
         &pack,
+        Caller::Script,
         &json!({ "command": "sleep 20", "block_until_ms": 50 }),
     )
     .expect_err("the command runs past its limit");
@@ -113,8 +114,12 @@ fn a_time_limit_over_the_ceiling_is_lowered_to_it() {
 fn a_command_that_does_not_parse_fails_with_the_shells_reason() {
     let loaded = loaded();
     let pack = loaded.new_pack(PACK).expect("the Pack instance is made");
-    let error = shell(&pack, &json!({ "command": "if true; then" }))
-        .expect_err("the command does not parse");
+    let error = shell_as(
+        &pack,
+        Caller::Script,
+        &json!({ "command": "if true; then" }),
+    )
+    .expect_err("the command does not parse");
     assert_eq!(error.kind(), ToolErrorKind::Backend);
     assert_eq!(
         error.message(),
@@ -138,8 +143,12 @@ fn a_command_the_shell_does_not_have_is_an_output_that_says_so() {
 fn a_command_that_loops_without_end_is_stopped_by_the_shells_limits() {
     let loaded = loaded();
     let pack = loaded.new_pack(PACK).expect("the Pack instance is made");
-    let error = shell(&pack, &json!({ "command": "while true; do :; done" }))
-        .expect_err("the loop passes a limit");
+    let error = shell_as(
+        &pack,
+        Caller::Script,
+        &json!({ "command": "while true; do :; done" }),
+    )
+    .expect_err("the loop passes a limit");
     assert_eq!(error.kind(), ToolErrorKind::Backend);
     assert_eq!(
         error.message(),
@@ -224,7 +233,7 @@ fn arguments_that_do_not_match_the_parameters_are_refused() {
             "invalid value",
         ),
     ] {
-        let error = shell(&pack, &args).expect_err("the arguments are refused");
+        let error = shell_as(&pack, Caller::Script, &args).expect_err("the arguments are refused");
         assert_eq!(error.kind(), ToolErrorKind::InvalidArguments, "{args}");
         assert!(
             error.message().starts_with("Shell: ") && error.message().contains(part),
@@ -232,6 +241,44 @@ fn arguments_that_do_not_match_the_parameters_are_refused() {
             error.message()
         );
     }
+}
+
+#[test]
+fn model_calls_return_invalid_arguments_and_backend_errors_as_trusted_output() {
+    let loaded = loaded();
+    let pack = loaded.new_pack(PACK).expect("the Pack instance is made");
+
+    let invalid = shell(&pack, &json!({ "command": "true", "block_until_ms": 0 }))
+        .expect("a model call receives invalid-arguments errors as output");
+    assert!(invalid.is_trusted());
+    assert!(
+        invalid.text().starts_with("Shell: ")
+            && invalid
+                .text()
+                .contains("block_until_ms is 0, and it must be at least 1"),
+        "{}",
+        invalid.text()
+    );
+
+    let timed_out = shell(
+        &pack,
+        &json!({ "command": "sleep 20", "block_until_ms": 50 }),
+    )
+    .expect("a model call receives timeout errors as output");
+    assert!(timed_out.is_trusted());
+    assert_eq!(
+        timed_out.text(),
+        "Shell: the command was stopped at its time limit of 50 ms, before it finished."
+    );
+
+    let parse_error = shell(&pack, &json!({ "command": "if true; then" }))
+        .expect("a model call receives backend errors as output");
+    assert!(parse_error.is_trusted());
+    assert_eq!(
+        parse_error.text(),
+        "Shell: the shell did not finish the command: parse error at line 2, column 1: syntax \
+         error: unexpected end of file"
+    );
 }
 
 #[test]

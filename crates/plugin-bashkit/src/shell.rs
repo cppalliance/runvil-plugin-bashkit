@@ -80,12 +80,12 @@ impl Invocation {
             let moved = shell.run(call, &change, self.limit).await;
             let moved = moved.map_err(|error| self.failure(&error))?;
             if moved.exit_code != 0 {
-                return Ok(ToolOutput::untrusted(render(&moved)));
+                return Ok(ToolOutput::trusted(render(&moved)));
             }
         }
         let ran = shell.run(call, &self.command, self.limit).await;
         let ran = ran.map_err(|error| self.failure(&error))?;
-        Ok(ToolOutput::untrusted(render(&ran)))
+        Ok(ToolOutput::trusted(render(&ran)))
     }
 
     /// The failure of a call whose command bashkit ended with `error`.

@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use runvil_plugin_sdk::{
-    BoxFuture, Pack, PackInfo, ToolCall, ToolError, ToolErrorKind, ToolInfo, ToolOutput,
+    BoxFuture, Caller, Pack, PackInfo, ToolCall, ToolError, ToolErrorKind, ToolInfo, ToolOutput,
 };
 use tokio::runtime::Handle;
 
@@ -55,19 +55,29 @@ impl Pack for BashPack {
 
     fn call<'a>(&'a self, call: ToolCall<'a>) -> BoxFuture<'a, Result<ToolOutput, ToolError>> {
         Box::pin(async move {
-            if call.tool() != SHELL {
-                return Err(ToolError::new(
+            let caller = call.caller();
+            let result = if call.tool() == SHELL {
+                crate::shell::call(&self.timers, call).await
+            } else {
+                Err(ToolError::new(
                     ToolErrorKind::Other,
                     format!("bash has no tool named {}", call.tool()),
-                ));
+                ))
+            };
+            match result {
+                Err(error) if caller == Caller::Model => {
+                    Ok(ToolOutput::trusted(error.message().to_owned()))
+                }
+                other => other,
             }
-            crate::shell::call(&self.timers, call).await
         })
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use runvil_plugin_sdk::{Caller, ToolErrorKind, ToolOutput};
+
     use crate::fixture::{PACK, loaded};
 
     #[test]
@@ -109,5 +119,28 @@ mod tests {
         let first = loaded.new_pack(PACK).expect("the Pack instance is made");
         let second = loaded.new_pack(PACK).expect("the Pack instance is made");
         assert_eq!(first.tools(), second.tools());
+    }
+
+    #[test]
+    fn a_failing_call_is_an_error_for_a_script_and_trusted_output_for_a_model() {
+        let loaded = loaded();
+        let pack = loaded.new_pack(PACK).expect("the Pack instance is made");
+        let script_result = pack
+            .start("shell", "{}")
+            .with_caller(Caller::Script)
+            .run()
+            .expect("the call follows the contract");
+        let error = script_result.expect_err("a script call receives a ToolError");
+        assert_eq!(error.kind(), ToolErrorKind::InvalidArguments);
+
+        let model_result = pack
+            .start("shell", "{}")
+            .with_caller(Caller::Model)
+            .run()
+            .expect("the call follows the contract");
+        assert_eq!(
+            model_result,
+            Ok(ToolOutput::trusted(error.message().to_owned()))
+        );
     }
 }

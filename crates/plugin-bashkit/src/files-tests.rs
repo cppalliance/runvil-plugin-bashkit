@@ -11,13 +11,15 @@ use std::task::{Context, Poll, Waker};
 use bashkit::FileSystem;
 use runvil_plugin_sdk::sys::RV_MAX_WRITE;
 use runvil_plugin_sdk::testing::Files;
-use runvil_plugin_sdk::{FileError, FileErrorKind, FileType, Stat, ToolError, ToolErrorKind};
+use runvil_plugin_sdk::{
+    Caller, FileError, FileErrorKind, FileType, Stat, ToolError, ToolErrorKind,
+};
 use serde_json::json;
 
 use super::{
     FIXED_MODE, FileRequest, MAX_FILE_BYTES, NO_DEVICE, RunFiles, host_path, io_error, metadata,
 };
-use crate::fixture::{answer, loaded, over, run, shell, stepped};
+use crate::fixture::{answer, loaded, over, run, shell, shell_as, stepped};
 
 /// What the Host answers for `/secret`, a path the run's policy denies.
 fn denied() -> FileError {
@@ -418,7 +420,7 @@ fn sed_in_place_fails_its_own_command_and_tee_ends_the_call_when_a_write_fails()
         "echo before; echo hi | tee -a /secret; echo after",
     ] {
         assert_eq!(
-            shell(&pack, &json!({ "command": command })),
+            shell_as(&pack, Caller::Script, &json!({ "command": command })),
             Err(ToolError::new(
                 ToolErrorKind::Backend,
                 "Shell: the shell did not finish the command: io error: the mode allows only \

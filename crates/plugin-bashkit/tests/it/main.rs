@@ -17,6 +17,7 @@ fn a_host_that_links_the_crate_loads_the_plugin_and_runs_a_command() {
         .call("shell", &json!({ "command": "echo linked" }).to_string())
         .expect("the call follows the contract")
         .expect("the command finishes");
+    assert!(output.is_trusted());
     assert_eq!(
         output.text(),
         "Exit code: 0\n\nCommand output:\n\n```\nlinked\n```"
