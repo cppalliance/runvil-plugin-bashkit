@@ -34,7 +34,7 @@
 //!
 //! A call runs its `command` in a shell of its own and answers the exit
 //! code and then standard output followed by standard error, in one
-//! fenced block, as untrusted output. A command that exits with a failure
+//! fenced block, as trusted output. A command that exits with a failure
 //! is an output too. Output past 20,000 characters keeps its first and
 //! its last 10,000 around a line that counts what is left out.
 //!
@@ -190,7 +190,10 @@
 //!   definition.
 //! - A call whose arguments do not match the parameters is an
 //!   [`InvalidArguments`](runvil_plugin_sdk::ToolErrorKind::InvalidArguments)
-//!   failure, and a key the schema does not declare is refused by name.
+//!   failure on [`Caller::Script`](runvil_plugin_sdk::Caller::Script), and
+//!   a key the schema does not declare is refused by name. On
+//!   [`Caller::Model`](runvil_plugin_sdk::Caller::Model), any tool failure
+//!   is returned as trusted output holding the error message.
 
 mod files;
 #[cfg(test)]

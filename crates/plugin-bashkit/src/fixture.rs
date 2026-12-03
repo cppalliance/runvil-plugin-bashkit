@@ -2,7 +2,7 @@
 //! SDK's fake Host, and a `Shell` call on one run's instance of the Pack.
 
 use runvil_plugin_sdk::testing::{self, Call, Files, Loaded, PackRun};
-use runvil_plugin_sdk::{ToolError, ToolOutput};
+use runvil_plugin_sdk::{Caller, ToolError, ToolOutput};
 use serde_json::Value;
 
 use crate::Bashkit;
@@ -27,6 +27,19 @@ pub(crate) fn over(loaded: &Loaded, files: Files) -> PackRun<'_> {
 /// does.
 pub(crate) fn shell(pack: &PackRun<'_>, args: &Value) -> Result<ToolOutput, ToolError> {
     pack.call("shell", &args.to_string())
+        .expect("the call follows the contract")
+}
+
+/// Runs one `Shell` call with `args` on `pack` as `caller` to its end,
+/// as the Harness does.
+pub(crate) fn shell_as(
+    pack: &PackRun<'_>,
+    caller: Caller,
+    args: &Value,
+) -> Result<ToolOutput, ToolError> {
+    pack.start("shell", &args.to_string())
+        .with_caller(caller)
+        .run()
         .expect("the call follows the contract")
 }
 
@@ -59,10 +72,7 @@ pub(crate) fn finish(call: &mut Call<'_>) -> ToolOutput {
 pub(crate) fn run(pack: &PackRun<'_>, command: &str) -> String {
     let output =
         shell(pack, &serde_json::json!({ "command": command })).expect("the command finishes");
-    assert!(
-        !output.is_trusted(),
-        "a command's output may hold text from outside, so it is untrusted"
-    );
+    assert!(output.is_trusted(), "a command's output is trusted");
     output.text().to_owned()
 }
 

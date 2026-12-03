@@ -7,7 +7,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use runvil_plugin_sdk::testing::Files;
-use runvil_plugin_sdk::{ToolError, ToolErrorKind, ToolOutput};
+use runvil_plugin_sdk::{Caller, ToolError, ToolErrorKind, ToolOutput};
 use serde_json::json;
 
 use super::POLL_CAP;
@@ -29,7 +29,7 @@ fn files() -> Files {
 /// The output of a call whose command exited with `code` after writing
 /// `output`.
 fn exited(code: i32, output: &str) -> ToolOutput {
-    ToolOutput::untrusted(answer(code, output))
+    ToolOutput::trusted(answer(code, output))
 }
 
 /// The failure of a call whose command was stopped at a time limit of
@@ -150,14 +150,16 @@ fn a_script_that_ended_waits_for_its_reads_in_progress() {
     // Three jobs ask for a file each, and the script sleeps past its time
     // limit. bashkit stops the script at the limit and keeps its jobs,
     // which still wait for their reads.
-    let mut call = pack.start(
-        "shell",
-        &json!({
-            "command": "cat /notes/a.md & cat /notes/b.md & cat /notes/c.md & sleep 20",
-            "block_until_ms": 50,
-        })
-        .to_string(),
-    );
+    let mut call = pack
+        .start(
+            "shell",
+            &json!({
+                "command": "cat /notes/a.md & cat /notes/b.md & cat /notes/c.md & sleep 20",
+                "block_until_ms": 50,
+            })
+            .to_string(),
+        )
+        .with_caller(Caller::Script);
     assert_eq!(call.step(), Ok(None), "the Host has the first read");
     // The limit passes here. The next step brings the first answer and
     // stops the script, with the two other reads in progress.
@@ -243,15 +245,17 @@ fn a_script_that_ended_waits_for_its_changes_in_progress() {
     // Three jobs ask for a write each, and the script sleeps past its
     // time limit. bashkit stops the script at the limit and keeps its
     // jobs, which still wait for their writes.
-    let mut call = pack.start(
-        "shell",
-        &json!({
-            "command": "echo x > /notes/x.md & echo y > /notes/y.md & echo z > /notes/z.md & \
-                        sleep 20",
-            "block_until_ms": 50,
-        })
-        .to_string(),
-    );
+    let mut call = pack
+        .start(
+            "shell",
+            &json!({
+                "command": "echo x > /notes/x.md & echo y > /notes/y.md & echo z > /notes/z.md & \
+                            sleep 20",
+                "block_until_ms": 50,
+            })
+            .to_string(),
+        )
+        .with_caller(Caller::Script);
     assert_eq!(call.step(), Ok(None), "the Host has the first write");
     // The limit passes here. The next step brings the first answer and
     // stops the script, with the two other writes in progress.
