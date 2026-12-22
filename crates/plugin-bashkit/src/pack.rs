@@ -16,7 +16,7 @@ pub(crate) const INFO: PackInfo =
     PackInfo::new("runvil/bash").description("Run commands in a bash shell inside the run");
 
 /// The tool's name within the Pack, the last segment of its Lua id.
-const SHELL: &str = "shell";
+pub(crate) const SHELL: &str = "shell";
 
 /// One run's instance of the Pack. It holds only what every run shares:
 /// the tool's definition and the handle of the Plugin's runtime. It holds

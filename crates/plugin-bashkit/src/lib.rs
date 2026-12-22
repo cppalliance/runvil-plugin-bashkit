@@ -210,6 +210,47 @@ use tokio::runtime::Runtime;
 
 use crate::spec::Definition;
 
+/// Prompt-authoring notes returned by [`Plugin::tool_help`] for `bash/shell`.
+///
+/// Tool schemas are synthesized by the Harness from [`Pack::tools`], so this
+/// covers only Lua usage, output shape, per-call state, sandbox limits, and
+/// virtual filesystem quirks.
+const SHELL_HELP: &str = "\
+# Usage
+
+- Lua id: `bash/shell`; model wire name: `Shell`; declared with `changes_files`, so the Host runs `Shell` calls from one reply one after another in listed order.
+- From Lua, invoke with `tools.call(\"bash/shell\", { command = \"...\" })`; offer to the model with `tools.offer(\"bash\")`.
+- Invalid arguments or shell failures (parse errors, timeouts, execution limits) return a `ToolError` to Lua scripts and trusted text holding the error message to models.
+
+# Output format
+
+- Returns trusted output with `Exit code: <n>` followed by standard output and then standard error concatenated in one fenced code block.
+- Non-zero exit codes still succeed as normal tool output.
+- Output longer than 20,000 characters keeps the first 10,000 and last 10,000 characters separated by an omission line counting what was left out.
+
+# Stateless per-call shell
+
+- Each call starts a fresh shell at `/` (the root of the run's files, with `HOME=/`) and drops it when the call ends.
+- Working directory, shell variables, exports, and functions do not persist across calls; chain dependent commands with `&&` in one call or pass `working_directory`.
+- Changes to the run's files persist across calls.
+
+# Sandbox and limits
+
+- Runs in-process via bashkit with built-in commands plus `jq`; no external processes and no network.
+- Default timeout is 30 seconds (30,000 ms). A shorter `block_until_ms` stops the command earlier, and any value above 30,000 ms is capped at 30,000 ms. There is no background execution.
+- bashkit enforces its own execution limits, including a 10,000-iteration loop cap.
+- File reads and single writes are each capped at 16 MiB (16,777,216 bytes).
+- Writing or appending automatically creates missing parent directories.
+
+# Virtual filesystem quirks
+
+- Files have fixed mode 644 and directories have fixed mode 755. No file has an execute bit: run scripts with `bash script.sh` instead of `./script.sh`. `chmod` succeeds only when requesting the path's existing fixed mode.
+- Timestamps are fixed to the Unix epoch (1970); `touch` creates missing files without storing modified times.
+- Symlinks (`ln`) and named pipes (`mkfifo`) cannot be created, and symlink targets cannot be read.
+- Writes or appends under `/dev/` fail with `NO_DEVICE` before reaching the Host; use `>&2`, `>&1`, or `> /dev/null` instead. Reads under `/dev/` read the run's files normally.
+- `mktemp` creates temporary files under `/tmp` in the run's files, creating `/tmp` if absent.
+";
+
 /// The Plugin instance the Host holds while the Plugin is loaded. It
 /// holds what every run shares: the tool's definition, parsed once when
 /// the Plugin loads, and the runtime that runs every shell's timers.
@@ -260,6 +301,14 @@ impl Plugin for Bashkit {
             self.timers.handle().clone(),
         )))
     }
+
+    fn tool_help(&self, pack: &str, tool: &str) -> &str {
+        if pack == pack::INFO.name && tool == pack::SHELL {
+            SHELL_HELP
+        } else {
+            ""
+        }
+    }
 }
 
 #[cfg(feature = "dll")]
@@ -267,9 +316,11 @@ runvil_plugin_sdk::export_plugin!(Bashkit);
 
 #[cfg(test)]
 mod tests {
-    use runvil_plugin_sdk::sys::RV_OK;
+    use runvil_plugin_sdk::Plugin;
+    use runvil_plugin_sdk::sys::{RV_MAX_HELP, RV_OK};
     use serde_json::json;
 
+    use crate::Bashkit;
     use crate::fixture::{PACK, answer, loaded, run};
 
     #[test]
@@ -278,6 +329,28 @@ mod tests {
         assert_eq!(loaded.name(), "bashkit");
         assert_eq!(loaded.version(), env!("CARGO_PKG_VERSION"));
         assert_eq!(loaded.unload(), RV_OK);
+    }
+
+    #[test]
+    fn pack_help_is_empty_and_tool_help_documents_only_bash_shell() {
+        let loaded = loaded();
+        assert_eq!(loaded.pack_help(PACK), Ok(String::new()));
+
+        let help = loaded
+            .tool_help(PACK, "shell")
+            .expect("tool_help answers for bash/shell");
+        assert!(!help.is_empty());
+        assert!(help.starts_with("# "));
+        assert!(help.len() <= RV_MAX_HELP);
+        assert!(help.contains("bash/shell"));
+
+        assert_eq!(loaded.tool_help(PACK, "unknown"), Ok(String::new()));
+        assert_eq!(loaded.unload(), RV_OK);
+
+        let plugin = Bashkit::load().expect("the Plugin loads");
+        assert_eq!(plugin.tool_help("unknown/pack", "shell"), "");
+        assert_eq!(plugin.tool_help(PACK, "unknown"), "");
+        assert!(!plugin.tool_help(PACK, "shell").is_empty());
     }
 
     #[test]
