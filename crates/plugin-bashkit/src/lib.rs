@@ -205,7 +205,7 @@ mod spec;
 
 use std::sync::Arc;
 
-use runvil_plugin_sdk::{Pack, PackInfo, Plugin, Refusal};
+use runvil_plugin_sdk::{Pack, PackInfo, Plugin, Refusal, ToolInfo};
 use tokio::runtime::Runtime;
 
 use crate::spec::Definition;
@@ -261,6 +261,14 @@ impl Plugin for Bashkit {
         )))
     }
 
+    fn tools(&self, pack: &str) -> Vec<ToolInfo> {
+        if pack == pack::INFO.name {
+            pack::tools(&self.definition)
+        } else {
+            Vec::new()
+        }
+    }
+
     fn tool_help(&self, pack: &str, tool: &str) -> &str {
         if pack == pack::INFO.name && tool == pack::SHELL {
             include_str!("../../../docs/tools/shell.md")
@@ -288,6 +296,17 @@ mod tests {
         assert_eq!(loaded.name(), "bashkit");
         assert_eq!(loaded.version(), env!("CARGO_PKG_VERSION"));
         assert_eq!(loaded.unload(), RV_OK);
+    }
+
+    #[test]
+    fn help_and_execution_list_the_same_shell_schema() {
+        let plugin = Bashkit::load().expect("the Plugin loads");
+        let tools = plugin.tools(PACK);
+        assert!(plugin.tools("other/pack").is_empty());
+        assert_eq!(tools.len(), 1);
+        assert_eq!(tools[0].input_schema, plugin.definition.parameters);
+        let pack = plugin.new_pack(PACK).expect("the Pack instance is made");
+        assert_eq!(tools, pack.tools());
     }
 
     #[test]

@@ -36,21 +36,25 @@ impl BashPack {
     }
 }
 
+/// The catalog for both Plugin help and execution.
+pub(crate) fn tools(definition: &Definition) -> Vec<ToolInfo> {
+    vec![
+        ToolInfo::new(
+            SHELL,
+            definition.description.clone(),
+            definition.parameters.clone(),
+        )
+        .with_wire_name(definition.wire_name.clone())
+        // A script may change the run's files. With the flag, the
+        // Host runs the calls of the tool that one reply asks for one
+        // after another, in the order the reply lists them.
+        .with_changes_files(true),
+    ]
+}
+
 impl Pack for BashPack {
     fn tools(&self) -> Vec<ToolInfo> {
-        let definition = &self.definition;
-        vec![
-            ToolInfo::new(
-                SHELL,
-                definition.description.clone(),
-                definition.parameters.clone(),
-            )
-            .with_wire_name(definition.wire_name.clone())
-            // A script may change the run's files. With the flag, the
-            // Host runs the calls of the tool that one reply asks for one
-            // after another, in the order the reply lists them.
-            .with_changes_files(true),
-        ]
+        tools(&self.definition)
     }
 
     fn call<'a>(&'a self, call: ToolCall<'a>) -> BoxFuture<'a, Result<ToolOutput, ToolError>> {
