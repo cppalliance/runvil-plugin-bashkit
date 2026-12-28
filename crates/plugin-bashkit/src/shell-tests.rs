@@ -2,11 +2,103 @@
 //! answers, what a call leaves for the next, the time limit, the output
 //! cap, and the arguments a call may pass.
 
-use runvil_plugin_sdk::{Caller, ToolErrorKind};
+use runvil_plugin_sdk::testing::{Decision, Files};
+use runvil_plugin_sdk::{Caller, FileError, FileErrorKind, PermissionRequest, ToolErrorKind};
 use serde_json::json;
 
 use super::{OUTPUT_CAP, middle_cut, quoted};
-use crate::fixture::{PACK, answer, loaded, run, shell, shell_as};
+use crate::fixture::{PACK, answer, loaded, over, run, shell, shell_as, stepped};
+
+#[test]
+fn denial_precedes_even_the_directory_lookup_for_both_callers() {
+    let loaded = loaded();
+    let pack = over(&loaded, Files::new().dir("/work"));
+    for caller in [Caller::Model, Caller::Script] {
+        let args = json!({
+            "command": "echo changed > note",
+            "working_directory": "/work",
+            "block_until_ms": 750,
+        });
+        let mut call = pack
+            .start("shell", &args.to_string())
+            .with_caller(caller)
+            .with_approval(|request| {
+                assert_eq!(
+                    *request,
+                    PermissionRequest::new("shell.run", "/work")
+                        .detail("Command", "echo changed > note")
+                        .detail("Time limit (ms)", "750")
+                );
+                Decision::Deny
+            });
+        let (pending, result) = stepped(&mut call);
+        assert_eq!(pending, 1, "only the permission request can suspend");
+        let error = result.expect_err("denial is a tool error");
+        assert_eq!(error.kind(), ToolErrorKind::Other);
+        assert_eq!(error.message(), "permission denied");
+        assert_eq!(*pack.files(), Files::new().dir("/work"));
+    }
+}
+
+#[test]
+fn approval_runs_the_reviewed_command_once_under_the_file_policy() {
+    let loaded = loaded();
+    let denied = FileError::new(FileErrorKind::Denied, "private");
+    let pack = over(&loaded, Files::new().dir("/a b").fails("/secret", denied));
+    let command = "echo 'once' >> note\ncat note /secret";
+    let args = json!({
+        "command": command,
+        "working_directory": "/a b",
+        "description": "ignored",
+        "block_until_ms": 90_000,
+    });
+    let (send, requests) = std::sync::mpsc::channel();
+    let output = pack
+        .start("shell", &args.to_string())
+        .with_approval(move |request| {
+            send.send(request.clone()).expect("record the request");
+            Decision::AllowOnce
+        })
+        .with_output(|_| panic!("Shell only returns final output"))
+        .run()
+        .expect("the call follows the contract")
+        .expect("the command finishes");
+    assert_eq!(
+        requests.try_iter().collect::<Vec<_>>(),
+        [PermissionRequest::new("shell.run", "/a b")
+            .detail("Command", command)
+            .detail("Time limit (ms)", "30000")]
+    );
+    assert_eq!(output.text(), answer(1, "once\ncat: /secret: private\n"));
+}
+
+#[test]
+fn review_follows_validation_and_uses_the_shell_defaults() {
+    let loaded = loaded();
+    let pack = loaded.new_pack(PACK).expect("the Pack instance is made");
+    let error = pack
+        .start("shell", r#"{"command":"pwd","block_until_ms":0}"#)
+        .with_caller(Caller::Script)
+        .with_approval(|_| panic!("invalid arguments must not reach review"))
+        .run()
+        .expect("the call follows the contract")
+        .expect_err("zero is invalid");
+    assert_eq!(error.kind(), ToolErrorKind::InvalidArguments);
+    let mut call = pack
+        .start("shell", r#"{"command":"pwd"}"#)
+        .with_approval(|request| {
+            assert_eq!(
+                *request,
+                PermissionRequest::new("shell.run", "/")
+                    .detail("Command", "pwd")
+                    .detail("Time limit (ms)", "30000")
+            );
+            Decision::AllowOnce
+        });
+    let (pending, result) = stepped(&mut call);
+    assert_eq!(pending, 1);
+    assert_eq!(result.expect("pwd finishes").text(), answer(0, "/\n"));
+}
 
 #[test]
 fn a_command_answers_its_exit_code_and_its_output() {

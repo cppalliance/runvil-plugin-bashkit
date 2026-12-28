@@ -5,7 +5,7 @@ use std::borrow::Cow;
 use std::time::Duration;
 
 use bashkit::{ExecResult, LimitExceeded};
-use runvil_plugin_sdk::{ToolCall, ToolError, ToolErrorKind, ToolOutput};
+use runvil_plugin_sdk::{PermissionRequest, ToolCall, ToolError, ToolErrorKind, ToolOutput};
 use serde::Deserialize;
 
 use crate::session::Shell;
@@ -118,7 +118,8 @@ fn quoted(text: &str) -> String {
 /// nothing in it reaches another call.
 ///
 /// # Errors
-/// Returns an invalid-arguments failure for arguments that do not match
+/// Returns a review error before creating the shell if approval fails,
+/// an invalid-arguments failure for arguments that do not match
 /// the tool's parameters, and a backend failure when bashkit ends the
 /// command: one that does not parse, runs past its time limit, or passes
 /// one of bashkit's limits. A command that exits with a failure of its
@@ -128,6 +129,13 @@ pub(crate) async fn call(
     call: ToolCall<'_>,
 ) -> Result<ToolOutput, ToolError> {
     let invocation = Invocation::parse(call.arguments())?;
+    call.request_permission(|| {
+        let directory = invocation.working_directory.as_deref().unwrap_or("/");
+        PermissionRequest::new("shell.run", directory)
+            .detail("Command", &invocation.command)
+            .detail("Time limit (ms)", invocation.limit.as_millis().to_string())
+    })
+    .await?;
     let mut shell = Shell::new(timers);
     invocation.run(&mut shell, call).await
 }

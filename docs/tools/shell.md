@@ -4,6 +4,12 @@
 - From Lua, invoke with `tools.call("bash/shell", { command = "..." })`; offer to the model with `tools.offer("bash")`.
 - Invalid arguments or shell failures (parse errors, timeouts, execution limits) return a `ToolError` to Lua scripts and trusted text holding the error message to models.
 
+# Optional command review
+
+When the Host enables review, Shell validates the arguments and asks once before changing directories or running the command. The `shell.run` request targets the supplied working directory (relative to `/` for a relative path) or `/` by default. It includes the exact command and the effective time limit in milliseconds. Keep secrets out of command text because the reviewer sees it.
+
+Denial or a failed review returns a `ToolError` to both Lua and model callers. Approval permits one attempt under the same file restrictions as a call with review off. Shell reports only the final result.
+
 # Output format
 
 - Returns trusted output with `Exit code: <n>` followed by standard output and then standard error concatenated in one fenced code block.

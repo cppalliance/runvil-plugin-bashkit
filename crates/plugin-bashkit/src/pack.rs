@@ -69,7 +69,15 @@ impl Pack for BashPack {
                 ))
             };
             match result {
-                Err(error) if caller == Caller::Model => {
+                // Review failures must reach both callers as errors.
+                Err(error)
+                    if caller == Caller::Model
+                        && (call.tool() != SHELL
+                            || matches!(
+                                error.kind(),
+                                ToolErrorKind::InvalidArguments | ToolErrorKind::Backend
+                            )) =>
+                {
                     Ok(ToolOutput::trusted(error.message().to_owned()))
                 }
                 other => other,
