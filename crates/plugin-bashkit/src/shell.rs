@@ -34,6 +34,26 @@ struct Arguments {
     _description: Option<String>,
 }
 
+/// Normalizes an optional working directory relative to `/` so the Host
+/// reviews the exact directory that `cd --` enters.
+fn normalize_directory(raw: Option<&str>) -> String {
+    let mut parts: Vec<&str> = Vec::new();
+    for part in raw.unwrap_or("/").split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                parts.pop();
+            }
+            segment => parts.push(segment),
+        }
+    }
+    if parts.is_empty() {
+        "/".to_owned()
+    } else {
+        format!("/{}", parts.join("/"))
+    }
+}
+
 /// One call, checked: what to run, where, and for how long.
 #[derive(Debug)]
 struct Invocation {
@@ -66,7 +86,9 @@ impl Invocation {
         };
         Ok(Invocation {
             command: arguments.command,
-            working_directory: arguments.working_directory,
+            working_directory: arguments
+                .working_directory
+                .map(|dir| normalize_directory(Some(&dir))),
             limit: Duration::from_millis(limit),
         })
     }

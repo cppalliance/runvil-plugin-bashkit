@@ -101,6 +101,34 @@ fn review_follows_validation_and_uses_the_shell_defaults() {
 }
 
 #[test]
+fn relative_working_directory_normalizes_against_root_before_review() {
+    let loaded = loaded();
+    let pack = over(&loaded, Files::new().dir("/work/sub"));
+    for (raw, expected) in [
+        ("work/sub", "/work/sub"),
+        ("./work/../work/sub", "/work/sub"),
+        ("", "/"),
+    ] {
+        let args = json!({ "command": "pwd", "working_directory": raw });
+        let output = pack
+            .start("shell", &args.to_string())
+            .with_approval(move |request| {
+                assert_eq!(
+                    *request,
+                    PermissionRequest::new("shell.run", expected)
+                        .detail("Command", "pwd")
+                        .detail("Time limit (ms)", "30000")
+                );
+                Decision::AllowOnce
+            })
+            .run()
+            .expect("the call follows the contract")
+            .expect("pwd finishes");
+        assert_eq!(output.text(), answer(0, &format!("{expected}\n")));
+    }
+}
+
+#[test]
 fn a_command_answers_its_exit_code_and_its_output() {
     let loaded = loaded();
     let pack = loaded.new_pack(PACK).expect("the Pack instance is made");
