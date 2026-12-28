@@ -232,7 +232,7 @@ impl Plugin for Bashkit {
     /// definition that does not parse, which can only happen after an
     /// edit, refuses the load, and so does a thread the system will not
     /// start.
-    fn load() -> Result<Bashkit, Refusal> {
+    fn load(_resources: &str) -> Result<Bashkit, Refusal> {
         let definition = spec::load().map_err(|error| {
             Refusal::new(format!(
                 "bashkit could not read the definition of its shell tool: {error}"
@@ -254,7 +254,7 @@ impl Plugin for Bashkit {
         })
     }
 
-    fn new_pack(&self, _pack: &str) -> Result<Box<dyn Pack>, Refusal> {
+    fn new_pack(&self, _pack: &str, _resources: &str) -> Result<Box<dyn Pack>, Refusal> {
         Ok(Box::new(pack::BashPack::new(
             Arc::clone(&self.definition),
             self.timers.handle().clone(),
@@ -300,12 +300,14 @@ mod tests {
 
     #[test]
     fn help_and_execution_list_the_same_shell_schema() {
-        let plugin = Bashkit::load().expect("the Plugin loads");
+        let plugin = Bashkit::load("{}").expect("the Plugin loads");
         let tools = plugin.tools(PACK);
         assert!(plugin.tools("other/pack").is_empty());
         assert_eq!(tools.len(), 1);
         assert_eq!(tools[0].input_schema, plugin.definition.parameters);
-        let pack = plugin.new_pack(PACK).expect("the Pack instance is made");
+        let pack = plugin
+            .new_pack(PACK, "{}")
+            .expect("the Pack instance is made");
         assert_eq!(tools, pack.tools());
     }
 
@@ -325,7 +327,7 @@ mod tests {
         assert_eq!(loaded.tool_help(PACK, "unknown"), Ok(String::new()));
         assert_eq!(loaded.unload(), RV_OK);
 
-        let plugin = Bashkit::load().expect("the Plugin loads");
+        let plugin = Bashkit::load("{}").expect("the Plugin loads");
         assert_eq!(plugin.tool_help("unknown/pack", "shell"), "");
         assert_eq!(plugin.tool_help(PACK, "unknown"), "");
         assert!(!plugin.tool_help(PACK, "shell").is_empty());
